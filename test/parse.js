@@ -55,10 +55,19 @@ describe("should load an STL and measure volume, weight, and area", function() {
     let a = new NodeStl(file_buf);
     assert.equal(a.volume, 22.86382329248822);
   });
+  it("loads an ascii file with a non-ASCII solid name", function() {
+    let f = new NodeStl(__dirname + "/test_data/cube-ascii-umlaut.stl");
+    assert.equal(f.volume.toPrecision(6), 1);
+  });
+  it("loads a binary file with trailing bytes", function() {
+    let g = new NodeStl(__dirname + "/test_data/cube-binary-padded.stl");
+    assert.equal(g.volume.toPrecision(6), 1);
+  });
   it("loads a file from url", function(done) {
     let requestSettings = {
       method: "GET",
-      url: "https://s3.amazonaws.com/minifactory-stl/WALLY_1plate.stl",
+      // The original S3 bucket no longer exists; use the copy in this repo.
+      url: "https://raw.githubusercontent.com/johannesboyne/node-stl/master/test/test_data/WALLY_1plate.stl",
       encoding: null
     };
     request(requestSettings, function(error, response, file) {

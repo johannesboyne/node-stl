@@ -249,30 +249,49 @@ class NodeStl {
   static _isBinary(buffer) {
     const MAX_ASCII_CHAR_CODE = 127;
     const HEADER_SIZE = 84;
-    const str = buffer.toString()
+    const FACE_SIZE = 50;
 
-    if (buffer.length <= HEADER_SIZE) {
-      return false; // an empty binary STL must be at least 84 bytes
+    if (buffer.length < HEADER_SIZE) {
+      return false; // too short for a binary STL header
     }
 
-    for (var i = 0, strLen = str.length; i < strLen; ++i) {
+    const nFaces = buffer.readUInt32LE(80);
+    const expectedSize = HEADER_SIZE + nFaces * FACE_SIZE;
+
+    // Exact size: binary STL.
+    if (buffer.length === expectedSize) {
+      return true;
+    }
+
+    // An ASCII STL starts with 'solid', optionally after a UTF-8 BOM or
+    // whitespace. Do not treat a byte above 127 as a binary signal: ASCII
+    // STLs may carry non-ASCII names, for example "solid Würfel".
+    const head = buffer
+      .toString("utf8", 0, Math.min(buffer.length, 512))
+      .replace(/^\uFEFF/, "")
+      .trimStart();
+    if (
+      /^solid/i.test(head) &&
+      /facet/i.test(buffer.toString("utf8", 0, Math.min(buffer.length, 4096)))
+    ) {
+      return false;
+    }
+
+    // Some writers append bytes after the last triangle. The file is still
+    // binary, and reading it as ASCII would silently produce no facets.
+    if (buffer.length >= expectedSize) {
+      return true;
+    }
+
+    // Truncated binary: keep the old heuristic based on high bytes.
+    const str = buffer.toString();
+    for (let i = 0, strLen = str.length; i < strLen; ++i) {
       if (str.charCodeAt(i) > MAX_ASCII_CHAR_CODE) {
         return true;
       }
     }
 
-    let expected_size, face_size, n_faces;
-    face_size = 50;
-    n_faces = buffer.readUInt32LE(80);
-
-    // An ASCII STL data must begin with 'solid ' as the first six bytes.
-    // However, ASCII STLs lacking the SPACE after the 'd' are known to be
-    // plentiful. There are also many binary STL that start with solid
-    // regardless of this standard, so we check if offset 80, the location of
-    // the number of triangles in a binary STL matches the expected file size.
-
-    expected_size = HEADER_SIZE + n_faces * face_size;
-    return buffer.length === expected_size;
+    return false;
   }
 
   /**
@@ -307,6 +326,12 @@ class NodeStl {
     let vertexes = stl.match(
       /facet\s+normal\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+outer\s+loop\s+vertex\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+vertex\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+vertex\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+([-+]?\b(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?\b)\s+endloop\s+endfacet/g
     );
+
+    if (!vertexes) {
+      throw new Error(
+        "node-stl: No facets found. The file is not a valid ASCII STL."
+      );
+    }
 
     let measures = new STLMeasures(density);
 
